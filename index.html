@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Dashboard + AI Assistant</title>
+<style>
+  :root { --bg:#f6f7fb; --card:#fff; --ink:#1c2233; --muted:#6b7385; --line:#e4e7ef; --accent:#4f46e5; --accent-soft:#eef0ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; padding:14px 20px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { font-size:18px; margin:0; }
+  select { padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; font-size:14px; }
+  main { display:grid; grid-template-columns: 1.4fr 1fr; gap:16px; padding:16px 20px; max-width:1200px; margin:0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .stats { display:grid; grid-template-columns: repeat(auto-fit, minmax(130px,1fr)); gap:10px; margin-bottom:16px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .stat .label { font-size:12px; color:var(--muted); }
+  .stat .value { font-size:20px; font-weight:650; margin-top:4px; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  .bars { display:flex; align-items:flex-end; gap:14px; height:110px; margin:6px 0 4px; }
+  .bar { flex:1; background:var(--accent); border-radius:6px 6px 0 0; min-height:2px; position:relative; }
+  .bar span { position:absolute; top:-18px; left:0; right:0; text-align:center; font-size:11px; color:var(--muted); }
+  .barlabels { display:flex; gap:14px; font-size:12px; color:var(--muted); }
+  .barlabels div { flex:1; text-align:center; }
+  .progress { height:8px; background:var(--line); border-radius:99px; overflow:hidden; margin:8px 0 4px; }
+  .progress div { height:100%; background:var(--accent); }
+  .small { font-size:13px; color:var(--muted); }
+  /* chat */
+  .chat { display:flex; flex-direction:column; height:640px; position:sticky; top:16px; }
+  .msgs { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:4px 2px 10px; }
+  .msg { max-width:88%; padding:9px 12px; border-radius:12px; font-size:14px; line-height:1.45; white-space:normal; }
+  .msg.user { align-self:flex-end; background:var(--accent); color:#fff; border-bottom-right-radius:4px; }
+  .msg.bot { align-self:flex-start; background:var(--accent-soft); border-bottom-left-radius:4px; }
+  .msg ul { margin:4px 0 0; padding-left:18px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+  .chip { border:1px solid var(--line); background:#fff; border-radius:99px; padding:5px 10px; font-size:12px; cursor:pointer; }
+  .chip:hover { background:var(--accent-soft); }
+  form { display:flex; gap:8px; }
+  input[type=text] { flex:1; padding:10px 12px; border:1px solid var(--line); border-radius:10px; font-size:14px; }
+  button.send { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:0 16px; font-size:14px; cursor:pointer; }
+  button.send:disabled { opacity:.5; cursor:wait; }
+  .mode { font-size:11px; color:var(--muted); text-align:right; }
+  footer { text-align:center; color:var(--muted); font-size:12px; padding:10px 20px 24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Network Dashboard <span class="small">&middot; demo data</span></h1>
+  <label class="small">Viewing as
+    <select id="member"></select>
+  </label>
+</header>
+
+<main>
+  <section>
+    <div class="stats" id="stats"></div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h2>Commission, last 3 months (Rs)</h2>
+      <div class="bars" id="bars"></div>
+      <div class="barlabels" id="barlabels"></div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h2>Next rank</h2>
+      <div id="rank"></div>
+    </div>
+
+    <div class="card">
+      <h2>Your team (levels 1-2)</h2>
+      <table>
+        <thead><tr><th>Name</th><th>ID</th><th>Level</th><th>PV this month</th></tr></thead>
+        <tbody id="team"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <aside class="card chat">
+    <h2>Ask the assistant</h2>
+    <div class="msgs" id="msgs"></div>
+    <div class="chips" id="chips"></div>
+    <form id="form">
+      <input type="text" id="input" placeholder="Ask about commission, rank, team..." autocomplete="off" maxlength="1000">
+      <button class="send" id="send">Send</button>
+    </form>
+    <div class="mode" id="mode"></div>
+  </aside>
+</main>
+<footer>Demo with mock data. Figures come from the plan calculator, not from the AI.</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const inr = (n) => "Rs " + Math.round(n).toLocaleString("en-IN");
+let history = [];
+
+const SUGGESTIONS = ["What do I need for my next rank?", "Who is inactive this month?",
+  "Show my commission for last month", "Who are my top performers?", "Explain the plan", "Payout history"];
+
+function esc(s) { return s.replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+// tiny markdown: **bold**, "- " bullets, newlines (input is escaped first)
+function md(text) {
+  const lines = esc(text).split("\n");
+  let html = "", inList = false;
+  for (const raw of lines) {
+    const line = raw.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+    if (/^\s*[-*] /.test(line)) {
+      if (!inList) { html += "<ul>"; inList = true; }
+      html += "<li>" + line.replace(/^\s*[-*] /, "") + "</li>";
+    } else {
+      if (inList) { html += "</ul>"; inList = false; }
+      html += (line ? line + "<br>" : "");
+    }
+  }
+  return html + (inList ? "</ul>" : "");
+}
+
+function addMsg(role, text) {
+  const d = document.createElement("div");
+  d.className = "msg " + (role === "user" ? "user" : "bot");
+  d.innerHTML = role === "user" ? esc(text) : md(text);
+  $("msgs").appendChild(d);
+  $("msgs").scrollTop = $("msgs").scrollHeight;
+}
+
+async function loadMembers() {
+  const res = await fetch("/api/members");
+  const list = await res.json();
+  $("member").innerHTML = list.map(m => `<option value="${m.id}">${esc(m.name)} (${m.id}, team ${m.team_size})</option>`).join("");
+  $("member").onchange = loadDashboard;
+  loadDashboard();
+}
+
+async function loadDashboard() {
+  const id = $("member").value;
+  const d = await (await fetch("/api/dashboard/" + id)).json();
+  history = []; $("msgs").innerHTML = "";
+  addMsg("bot", `Hi ${d.member.name.split(" ")[0]}! Ask me anything about your commissions, rank or team.`);
+
+  $("stats").innerHTML = [
+    ["Rank", d.rank], ["Direct recruits", d.direct_recruits], ["Team size", d.team_size],
+    ["Personal PV", inr(d.personal_pv)], ["Team PV", inr(d.team_pv)], ["Commission (" + d.month + ")", inr(d.commission_this_month)],
+  ].map(([l, v]) => `<div class="stat"><div class="label">${l}</div><div class="value">${v}</div></div>`).join("");
+
+  const max = Math.max(1, ...d.commission_history.map(h => h.total));
+  $("bars").innerHTML = d.commission_history.map(h =>
+    `<div class="bar" style="height:${Math.max(2, (h.total / max) * 90)}px"><span>${Math.round(h.total).toLocaleString("en-IN")}</span></div>`).join("");
+  $("barlabels").innerHTML = d.commission_history.map(h => `<div>${h.month}</div>`).join("");
+
+  const r = d.rank_progress;
+  if (!r.next_rank) {
+    $("rank").innerHTML = `<div>You are at the top rank (<b>${r.current_rank}</b>).</div>`;
+  } else {
+    const pct = Math.min(100, (r.team_pv / r.needs_team_pv) * 100);
+    $("rank").innerHTML = `<div><b>${r.current_rank}</b> &rarr; <b>${r.next_rank}</b></div>
+      <div class="progress"><div style="width:${pct}%"></div></div>
+      <div class="small">Team PV ${inr(r.team_pv)} / ${inr(r.needs_team_pv)} &middot; Directs ${r.directs} / ${r.needs_directs}</div>`;
+  }
+
+  $("team").innerHTML = d.downline.length
+    ? d.downline.map(m => `<tr><td>${esc(m.name)}</td><td>${m.id}</td><td>${m.depth}</td><td>${inr(m.pv)}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="small">No downline yet.</td></tr>`;
+}
+
+async function ask(text) {
+  text = text.trim(); if (!text) return;
+  addMsg("user", text); $("input").value = ""; $("send").disabled = true;
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ member_id: $("member").value, message: text, history }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Request failed");
+    addMsg("bot", data.reply);
+    history.push({role: "user", text}, {role: "model", text: data.reply});
+    $("mode").textContent = (data.mode === "gemini" ? "Answered by Gemini" : "Offline mode (no API key)") + (data.warning ? " - " + data.warning : "");
+  } catch (e) {
+    addMsg("bot", "Sorry, something went wrong: " + e.message);
+  } finally {
+    $("send").disabled = false; $("input").focus();
+  }
+}
+
+$("form").onsubmit = (e) => { e.preventDefault(); ask($("input").value); };
+$("chips").innerHTML = SUGGESTIONS.map(s => `<button type="button" class="chip">${s}</button>`).join("");
+$("chips").onclick = (e) => { if (e.target.classList.contains("chip")) ask(e.target.textContent); };
+loadMembers();
+</script>
+</body>
+</html>
