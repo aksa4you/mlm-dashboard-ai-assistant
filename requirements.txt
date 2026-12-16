@@ -1,0 +1,4 @@
+fastapi>=0.110
+uvicorn>=0.29
+google-genai>=1.0   # only needed for the Gemini mode; offline mode works without a key
+pytest>=8.0
